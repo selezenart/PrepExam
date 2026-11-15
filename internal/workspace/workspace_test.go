@@ -95,15 +95,45 @@ func TestPrepareProgramKindHasNoPrototypeStub(t *testing.T) {
 	}
 }
 
-func TestEditorCommandHonoursTheEnvironment(t *testing.T) {
-	t.Setenv("EDITOR", "nano")
-	cmd := EditorCommand("/tmp/x.c")
-	if cmd.Args[0] != "nano" {
-		t.Errorf("editor = %q, want nano", cmd.Args[0])
+func TestEditorCommandRunsEditorWithArguments(t *testing.T) {
+	// An editor given with arguments, like "code -w", must still run, with
+	// the file as its last argument.
+	t.Setenv("EDITOR", "printf '%s|%s'")
+	cmd := EditorCommand("/tmp/my file.c")
+	var out strings.Builder
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, &out, &out
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("running the editor command: %v (%s)", err, out.String())
 	}
+	if got, want := out.String(), "/tmp/my file.c|"; got != want {
+		t.Errorf("editor saw %q, want %q", got, want)
+	}
+}
+
+func TestEditorCommandDefaultsToVim(t *testing.T) {
 	t.Setenv("EDITOR", "")
-	if cmd := EditorCommand("/tmp/x.c"); cmd.Args[0] != "vim" {
-		t.Errorf("editor = %q, want the vim default", cmd.Args[0])
+	cmd := EditorCommand("/tmp/x.c")
+	if got := strings.Join(cmd.Args, " "); !strings.Contains(got, "vi") {
+		t.Errorf("command = %q, want vim or vi", got)
+	}
+}
+
+func TestPrepareDoesNotOverwriteWhenTheFileExists(t *testing.T) {
+	root := t.TempDir()
+	ex := catalog.Exercise{Meta: catalog.Meta{Name: "x", Kind: catalog.KindProgram, ExpectedFile: "x.c"}}
+	dir := filepath.Join(root, "rendu", "x")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "x.c"), []byte("mine"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Prepare(root, ex); err != nil {
+		t.Fatalf("Prepare() error = %v", err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "x.c"))
+	if string(b) != "mine" {
+		t.Errorf("file = %q, want it untouched", b)
 	}
 }
 

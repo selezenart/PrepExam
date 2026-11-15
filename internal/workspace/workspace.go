@@ -5,7 +5,9 @@
 package workspace
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,22 +28,35 @@ func Prepare(root string, ex catalog.Exercise) (string, error) {
 	}
 
 	if ex.Header != "" {
-		headerPath := filepath.Join(dir, ex.Header)
-		if _, err := os.Stat(headerPath); os.IsNotExist(err) {
-			if err := os.WriteFile(headerPath, []byte(ex.HeaderContent), 0o644); err != nil {
-				return "", fmt.Errorf("writing %s: %w", ex.Header, err)
-			}
+		if err := createOnce(filepath.Join(dir, ex.Header), ex.HeaderContent); err != nil {
+			return "", fmt.Errorf("writing %s: %w", ex.Header, err)
 		}
 	}
 
 	path := filepath.Join(dir, ex.ExpectedFile)
-	if _, err := os.Stat(path); err == nil {
-		return path, nil
-	}
-	if err := os.WriteFile(path, []byte(stub(ex)), 0o644); err != nil {
+	if err := createOnce(path, stub(ex)); err != nil {
 		return "", fmt.Errorf("writing %s: %w", ex.ExpectedFile, err)
 	}
 	return path, nil
+}
+
+// createOnce writes content to a new file at path, and does nothing if a file
+// is already there. Creating with O_EXCL makes the check and the write one
+// step, so no error from a separate existence check, and no other running
+// copy, can lead to existing work being truncated.
+func createOnce(path, content string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(content); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 // Untouched reports whether the file at path still holds exactly the stub
@@ -73,12 +88,19 @@ func stub(ex catalog.Exercise) string {
 }
 
 // EditorCommand builds the command that opens path in the candidate's editor.
+//
+// $EDITOR is run through the shell, as git and most tools do, so a value with
+// arguments or quotes ("code -w", "emacs -nw") works. Without $EDITOR, vim is
+// used, or vi where vim is not installed.
 func EditorCommand(path string) *exec.Cmd {
 	editor := os.Getenv("EDITOR")
-	if editor == "" {
+	if strings.TrimSpace(editor) == "" {
 		editor = "vim"
+		if _, err := exec.LookPath("vim"); err != nil {
+			editor = "vi"
+		}
 	}
-	cmd := exec.Command(editor, path)
+	cmd := exec.Command("/bin/sh", "-c", editor+` "$@"`, editor, path)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd
 }
