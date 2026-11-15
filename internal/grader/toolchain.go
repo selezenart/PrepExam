@@ -9,7 +9,33 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
+
+// toolTimeout bounds one run of cc or nm. A normal compile takes well under a
+// second; the bound only matters when something hangs, such as a source file
+// that includes a device file.
+var toolTimeout = 30 * time.Second
+
+// errToolTimeout is returned by runTool when the tool ran out of time.
+var errToolTimeout = errors.New("toolchain command timed out")
+
+// runTool runs a toolchain command under toolTimeout and returns its combined
+// output. Cancellation by the caller is returned as the caller's ctx error.
+func runTool(ctx context.Context, name string, args ...string) (string, error) {
+	tctx, cancel := context.WithTimeout(ctx, toolTimeout)
+	defer cancel()
+	out, err := toolCommand(tctx, name, args...).CombinedOutput()
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return string(out), ctxErr
+		}
+		if errors.Is(tctx.Err(), context.DeadlineExceeded) {
+			return string(out), errToolTimeout
+		}
+	}
+	return string(out), err
+}
 
 // toolPrefix is prepended to every toolchain command the grader runs (cc, nm).
 // It is empty except when an x86_64 build runs under Rosetta on an Apple

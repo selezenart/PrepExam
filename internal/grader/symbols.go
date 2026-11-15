@@ -11,7 +11,9 @@ import (
 // objectSymbols runs nm over an object file and returns its undefined and
 // defined symbol names.
 func objectSymbols(ctx context.Context, objPath string) (undefined, defined []string, err error) {
-	out, err := toolCommand(ctx, "nm", objPath).Output()
+	tctx, cancel := context.WithTimeout(ctx, toolTimeout)
+	defer cancel()
+	out, err := toolCommand(tctx, "nm", objPath).Output()
 	if err != nil {
 		return nil, nil, fmt.Errorf("running nm on %s: %w", objPath, err)
 	}
@@ -21,7 +23,9 @@ func objectSymbols(ctx context.Context, objPath string) (undefined, defined []st
 
 // parseNMOutput reads nm's listing. Each line is an optional address, a
 // one-letter type, and a name; type U means the symbol is undefined, so the
-// object refers to it without defining it.
+// object refers to it without defining it. Types w and v are weak references
+// (Linux): also undefined, and a way to call a function without it showing
+// as U, so they are checked the same way.
 //
 // macOS nm prefixes every C symbol with an underscore, Linux nm does not, so
 // one leading underscore is stripped when goos is "darwin" to make the two
@@ -40,7 +44,7 @@ func parseNMOutput(out, goos string) (undefined, defined []string) {
 			continue
 		}
 		name = normalizeSymbol(name, goos)
-		if symType == "U" {
+		if symType == "U" || symType == "w" || symType == "v" {
 			undefined = append(undefined, name)
 		} else if symType == strings.ToUpper(symType) {
 			// An uppercase type means a global definition; lowercase means a
@@ -77,9 +81,16 @@ func Forbidden(undefined, allowed []string) []string {
 // platform the test binary happens to run on. Forbidden always calls this
 // with the real runtime.GOOS, so production behaviour is unchanged.
 func forbidden(undefined, allowed []string, goos string) []string {
-	permitted := make(map[string]bool, len(allowed))
+	permitted := make(map[string]bool, len(allowed)+2)
 	for _, fn := range allowed {
 		permitted[fn] = true
+	}
+	// GCC turns printf("x") into putchar('x') and printf("text\n") into
+	// puts("text"), even without optimisation. A candidate allowed printf
+	// who wrote exactly that has not called anything forbidden.
+	if permitted["printf"] {
+		permitted["putchar"] = true
+		permitted["puts"] = true
 	}
 	emitted := compilerEmittedFor(goos)
 	var out []string
@@ -90,6 +101,90 @@ func forbidden(undefined, allowed []string, goos string) []string {
 		out = append(out, sym)
 	}
 	return out
+}
+
+// compilerMayEmit are the compiler-emitted symbols that are also ordinary
+// library functions a candidate could call by name. nm cannot tell the two
+// apart, so the source is checked for them.
+var compilerMayEmit = []string{"memcpy", "memmove", "memset", "bcopy"}
+
+// ExplicitlyCalled returns the compiler-emitted symbols in undefined that the
+// candidate's source calls by name although the subject does not allow them.
+// Comments and string literals are ignored.
+func ExplicitlyCalled(src string, undefined, allowed []string) []string {
+	permitted := make(map[string]bool, len(allowed))
+	for _, fn := range allowed {
+		permitted[fn] = true
+	}
+	present := make(map[string]bool, len(undefined))
+	for _, sym := range undefined {
+		present[sym] = true
+	}
+	code := stripCommentsAndStrings(src)
+	var out []string
+	for _, fn := range compilerMayEmit {
+		if permitted[fn] || !present[fn] {
+			continue
+		}
+		if containsIdentifier(code, fn) {
+			out = append(out, fn)
+		}
+	}
+	return out
+}
+
+// containsIdentifier reports whether name occurs in code as a whole
+// identifier, not as part of a longer one such as ft_memcpy.
+func containsIdentifier(code, name string) bool {
+	for i := 0; ; {
+		j := strings.Index(code[i:], name)
+		if j < 0 {
+			return false
+		}
+		start, end := i+j, i+j+len(name)
+		if (start == 0 || !isIdentChar(code[start-1])) && (end == len(code) || !isIdentChar(code[end])) {
+			return true
+		}
+		i = end
+	}
+}
+
+func isIdentChar(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+// stripCommentsAndStrings blanks out C comments and string and character
+// literals, keeping everything else.
+func stripCommentsAndStrings(src string) string {
+	var b strings.Builder
+	b.Grow(len(src))
+	for i := 0; i < len(src); i++ {
+		switch {
+		case strings.HasPrefix(src[i:], "//"):
+			for i < len(src) && src[i] != '\n' {
+				i++
+			}
+			b.WriteByte('\n')
+		case strings.HasPrefix(src[i:], "/*"):
+			end := strings.Index(src[i+2:], "*/")
+			if end < 0 {
+				return b.String()
+			}
+			i += end + 3
+			b.WriteByte(' ')
+		case src[i] == '"' || src[i] == '\'':
+			quote := src[i]
+			for i++; i < len(src) && src[i] != quote; i++ {
+				if src[i] == '\\' {
+					i++
+				}
+			}
+			b.WriteByte(' ')
+		default:
+			b.WriteByte(src[i])
+		}
+	}
+	return b.String()
 }
 
 // DefinesMain reports whether an object defines main. A function exercise

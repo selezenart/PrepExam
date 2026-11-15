@@ -175,3 +175,51 @@ func contains(list []string, s string) bool {
 	}
 	return false
 }
+
+func TestParseNMOutputTreatsWeakReferencesAsUndefined(t *testing.T) {
+	out := "                 w system\n" +
+		"                 v some_object\n" +
+		"0000000000000000 T ft_strlen\n"
+	undefined, _ := parseNMOutput(out, "linux")
+	want := []string{"some_object", "system"}
+	if !reflect.DeepEqual(undefined, want) {
+		t.Errorf("undefined = %v, want %v", undefined, want)
+	}
+}
+
+func TestForbiddenAllowsPutcharAndPutsWhenPrintfIsAllowed(t *testing.T) {
+	got := forbidden([]string{"printf", "putchar", "puts"}, []string{"printf"}, "linux")
+	if len(got) != 0 {
+		t.Errorf("forbidden() = %v, want empty", got)
+	}
+	got = forbidden([]string{"putchar"}, []string{"write"}, "linux")
+	if !reflect.DeepEqual(got, []string{"putchar"}) {
+		t.Errorf("forbidden() = %v, want [putchar]", got)
+	}
+}
+
+func TestExplicitlyCalled(t *testing.T) {
+	tests := []struct {
+		name      string
+		src       string
+		undefined []string
+		allowed   []string
+		want      []string
+	}{
+		{"explicit call", "void f(char *d, char *s){ memcpy(d, s, 4); }", []string{"memcpy"}, nil, []string{"memcpy"}},
+		{"allowed", "void f(char *d, char *s){ memcpy(d, s, 4); }", []string{"memcpy"}, []string{"memcpy"}, nil},
+		{"compiler emitted only", "void f(struct big *a, struct big *b){ *a = *b; }", []string{"memcpy"}, nil, nil},
+		{"named in a comment", "/* memcpy would be easier */ void f(void){}", []string{"memcpy"}, nil, nil},
+		{"named in a string", `const char *s = "memset";`, []string{"memset"}, nil, nil},
+		{"longer identifier", "void ft_memcpy(void); void f(void){ ft_memcpy(); }", []string{"memcpy"}, nil, nil},
+		{"not in the object", "void f(void){ memset(0, 0, 0); }", nil, nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := ExplicitlyCalled(tt.src, tt.undefined, tt.allowed)
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("ExplicitlyCalled() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

@@ -346,3 +346,49 @@ func TestCompileFlagsPinCAndKeepTheExamWarnings(t *testing.T) {
 		}
 	}
 }
+
+func TestGradeRejectsAnExplicitMemcpy(t *testing.T) {
+	// memcpy is on the compiler-emitted list, but writing it by hand is still
+	// a forbidden call when the subject allows nothing.
+	v := gradeSource(t, strlenExercise(), `#include <string.h>
+int ft_strlen(char *str)
+{
+	char buf[64];
+	int i = 0;
+	while (str[i])
+		i++;
+	memcpy(buf, str, i < 63 ? i : 63);
+	return i;
+}`)
+	if v.Status != StatusForbidden {
+		t.Fatalf("Status = %v, want %v (summary %q)", v.Status, StatusForbidden, v.Summary)
+	}
+}
+
+func TestGradeReportsAnOutputFlood(t *testing.T) {
+	v := gradeSource(t, rot13Exercise(), `#include <unistd.h>
+int main(void) { while (1) write(1, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 60); }`)
+	if v.Status != StatusWrongOutput || !strings.Contains(v.Summary, "printed more than") {
+		t.Fatalf("verdict = %v %q, want wrong output for a flood", v.Status, v.Summary)
+	}
+}
+
+func TestGradeRunsProgramsOutsideTheCallersDirectory(t *testing.T) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := "graded_program_was_here"
+	t.Cleanup(func() { os.Remove(filepath.Join(cwd, marker)) })
+	ex := rot13Exercise()
+	ex.AllowedFunctions = []string{"write", "open", "close"}
+	v := gradeSource(t, ex, `#include <fcntl.h>
+#include <unistd.h>
+int main(void) { int fd = open("`+marker+`", O_CREAT | O_WRONLY, 0644); if (fd >= 0) close(fd); write(1, "\n", 1); return 0; }`)
+	if v.Status != StatusWrongOutput {
+		t.Fatalf("Status = %v (%q), want the program to run and differ", v.Status, v.Summary)
+	}
+	if _, err := os.Stat(filepath.Join(cwd, marker)); err == nil {
+		t.Error("the candidate's program created a file in the caller's directory")
+	}
+}
