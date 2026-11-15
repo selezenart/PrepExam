@@ -78,7 +78,8 @@ func (m Model) viewMenu() string {
 	b.WriteString(styleDim.Render(fmt.Sprintf("%d of %d exercises passed at least once", passed, total)) + "\n\n")
 
 	if m.examAvailable() {
-		b.WriteString(styleKey.Render("1") + "  Exam        three hours, one exercise per level, 100 points to pass\n")
+		b.WriteString(styleKey.Render("1") + fmt.Sprintf("  Exam        %s, one exercise per level, %d points to pass\n",
+			humanDuration(m.deps.Config.ExamDuration), m.deps.Config.PassMark))
 	} else {
 		b.WriteString(styleDim.Render("1  Exam        ") +
 			styleWarn.Render(m.examUnavailableReason()) + "\n")
@@ -111,4 +112,18 @@ func (m Model) viewAbout() string {
 	b.WriteString(styleWarn.Render("in a closed environment, and its rules are the ones that count.") + "\n\n")
 	b.WriteString(styleDim.Render("any key to go back"))
 	return b.String()
+}
+
+// humanDuration renders an exam length the way a person says it: "3 hours",
+// "90 minutes", and Go's own form for anything else.
+func humanDuration(d time.Duration) string {
+	switch {
+	case d == time.Hour:
+		return "one hour"
+	case d%time.Hour == 0:
+		return fmt.Sprintf("%d hours", d/time.Hour)
+	case d%time.Minute == 0:
+		return fmt.Sprintf("%d minutes", d/time.Minute)
+	}
+	return d.String()
 }

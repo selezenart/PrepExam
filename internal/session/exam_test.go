@@ -383,3 +383,26 @@ func TestTheWorkspaceRootSurvivesASaveAndReload(t *testing.T) {
 		t.Errorf("Root = %q after reload, want %q", back.Root, exam.Root)
 	}
 }
+
+func TestDecodeRejectsImpossibleSavedValues(t *testing.T) {
+	tests := map[string]func(e *Exam){
+		"negative cleared":   func(e *Exam) { e.Cleared = -1 },
+		"too many cleared":   func(e *Exam) { e.Cleared = levels + 1 },
+		"no time limit":      func(e *Exam) { e.Duration = 0 },
+		"negative per level": func(e *Exam) { e.PerLevel = -25 },
+		"no pass mark":       func(e *Exam) { e.PassMark = 0 },
+	}
+	for name, corrupt := range tests {
+		t.Run(name, func(t *testing.T) {
+			e := newTestExam(t, time.Now())
+			corrupt(e)
+			raw, err := Encode(e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Decode(raw, testPools(), rand.New(rand.NewSource(1))); err == nil {
+				t.Fatal("Decode() error = nil, want an error")
+			}
+		})
+	}
+}

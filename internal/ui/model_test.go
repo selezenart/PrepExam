@@ -717,3 +717,73 @@ func TestAPracticeListErrorClearsOnTheNextKey(t *testing.T) {
 		t.Errorf("the error is still shown after another key:\n%s", next.View())
 	}
 }
+
+func TestAnExamThatRunsOutOnTheMenuShowsItsResult(t *testing.T) {
+	m := newTestModel(t)
+	exam, _ := m.Update(key("1"))
+	menu, _ := exam.Update(key("q"))
+	later := menu.exam.StartedAt.Add(menu.exam.Duration + time.Second)
+	next, _ := menu.Update(tickMsg(later))
+	if next.screen != screenResult {
+		t.Fatalf("screen = %d after the clock ran out on the menu, want the result", next.screen)
+	}
+	if len(next.deps.State.Exam) != 0 {
+		t.Error("the finished exam is still saved as in progress")
+	}
+}
+
+func TestAnExamThatExpiredWhileClosedOpensOnItsResult(t *testing.T) {
+	cfg := store.DefaultConfig()
+	exam, err := session.NewExam(cfg, testCatalog(t).GradablePools(store.Levels),
+		rand.New(rand.NewSource(1)), time.Now().Add(-4*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, _ := store.Load(t.TempDir())
+	m := New(Deps{
+		Catalog: testCatalog(t), Grader: grader.New(), Config: cfg,
+		State: state, StateDir: t.TempDir(), Root: t.TempDir(), ResumeExam: exam,
+	})
+	if m.screen != screenResult {
+		t.Fatalf("screen = %d, want the result of the expired exam", m.screen)
+	}
+}
+
+func TestGradingWithNoAnswerFileSaysSo(t *testing.T) {
+	m := newTestModel(t)
+	next, _ := m.Update(key("1"))
+	next.srcPath = ""
+	after, cmd := next.Update(key("g"))
+	if cmd != nil || after.grading {
+		t.Fatal("grading started with no answer file")
+	}
+	if !errors.Is(after.err, errNoAnswerFile) {
+		t.Errorf("err = %v, want errNoAnswerFile", after.err)
+	}
+}
+
+func TestAGradeThatFinishesAfterTheClockDoesNotCount(t *testing.T) {
+	m := newTestModel(t)
+	next, _ := m.Update(key("1"))
+	next.exam.StartedAt = time.Now().Add(-next.exam.Duration - time.Minute)
+	after, _ := next.Update(gradedMsg{verdict: grader.Verdict{Status: grader.StatusOK, Summary: "OK"}})
+	if after.screen != screenResult {
+		t.Fatalf("screen = %d, want the result", after.screen)
+	}
+	if after.exam.Points() != 0 {
+		t.Errorf("points = %d, want the late pass not counted", after.exam.Points())
+	}
+	if !strings.Contains(after.notice, "does not count") {
+		t.Errorf("notice = %q, want it to say the grade did not count", after.notice)
+	}
+}
+
+func TestTheMenuDescribesTheConfiguredRules(t *testing.T) {
+	state, _ := store.Load(t.TempDir())
+	cfg := store.Config{ExamDuration: 90 * time.Minute, PointsPerExercise: 25, PassMark: 75}
+	m := New(Deps{Catalog: testCatalog(t), Grader: grader.New(), Config: cfg,
+		State: state, StateDir: t.TempDir(), Root: t.TempDir()})
+	if view := m.View(); !strings.Contains(view, "90 minutes") || !strings.Contains(view, "75 points") {
+		t.Errorf("menu does not describe the configured rules:\n%s", view)
+	}
+}

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -39,6 +40,10 @@ func (m Model) updateExercise(msg tea.KeyMsg) (Model, tea.Cmd) {
 		return m.toggleUnsure(m.current.Name), nil
 
 	case "g":
+		if m.srcPath == "" {
+			m.err = errNoAnswerFile
+			return m, nil
+		}
 		// A file still holding its starter stub was almost certainly not the
 		// one the candidate edited. Grading it would report "wrong output"
 		// for code they never wrote, and in an exam cost them the exercise.
@@ -53,6 +58,10 @@ func (m Model) updateExercise(msg tea.KeyMsg) (Model, tea.Cmd) {
 		return m, m.gradeCmd()
 
 	case "e":
+		if m.srcPath == "" {
+			m.err = errNoAnswerFile
+			return m, nil
+		}
 		cmd := workspace.EditorCommand(m.srcPath)
 		return m, tea.ExecProcess(cmd, func(err error) tea.Msg {
 			return editorFinishedMsg{err: err}
@@ -98,6 +107,15 @@ func (m Model) applyVerdict(msg gradedMsg) (Model, tea.Cmd) {
 	}
 
 	if m.screen == screenExam && m.exam != nil {
+		// A grade that finishes after the clock has run out does not count,
+		// as in the real exam; saying so beats showing an OK next to a failed
+		// result.
+		if m.exam.Over(time.Now()) {
+			m.notice = "time ran out before this grade finished, so it does not count"
+			m.screen = screenResult
+			m.persistExam()
+			return m, nil
+		}
 		m.exam.Record(v.Passed(), time.Now())
 		m.notice = ""
 		m.persistExam()
@@ -110,6 +128,11 @@ func (m Model) applyVerdict(msg gradedMsg) (Model, tea.Cmd) {
 		// one just graded stays on screen so the candidate sees why.
 		graded := m.current.Name
 		next, cmd := m.loadCurrent()
+		// loadCurrent starts from a clean slate; a failed save above must
+		// still be shown.
+		if next.err == nil {
+			next.err = m.err
+		}
 		next.verdict = &v
 		next.gradedPath = m.gradedPath
 		next.notice = fmt.Sprintf("last graded: %s", graded)
@@ -117,6 +140,10 @@ func (m Model) applyVerdict(msg gradedMsg) (Model, tea.Cmd) {
 	}
 	return m, nil
 }
+
+// errNoAnswerFile is shown when the exercise's file in rendu/ could not be
+// prepared, so there is nothing to grade or edit.
+var errNoAnswerFile = errors.New("there is no answer file for this exercise, because rendu/ could not be prepared; see the error above or restart from a writable directory")
 
 func (m Model) viewExercise() string {
 	var b strings.Builder

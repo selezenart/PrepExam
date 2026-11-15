@@ -90,6 +90,12 @@ type editorFinishedMsg struct{ err error }
 // New builds the initial model, showing the menu.
 func New(deps Deps) Model {
 	m := Model{deps: deps, screen: screenMenu, now: time.Now(), exam: deps.ResumeExam}
+	// An exam whose time ran out while the program was closed opens on its
+	// result, and is cleared from saved state.
+	if m.exam != nil && m.exam.Over(m.now) && deps.State != nil {
+		m.screen = screenResult
+		m.persistExam()
+	}
 	// Decode may have swapped the saved exercise for another because the
 	// catalog changed. The candidate's rendu/ file was written for the old
 	// one, so they must be told rather than left to discover it.
@@ -133,7 +139,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 
 	case tickMsg:
 		m.now = time.Time(msg)
-		if m.screen == screenExam && m.exam != nil && m.exam.Over(m.now) {
+		// The clock runs out whichever screen is open, so the result is
+		// shown from the menu or practice too, not only from the exam.
+		if m.exam != nil && m.screen != screenResult && len(m.deps.State.Exam) > 0 && m.exam.Over(m.now) {
 			m.screen = screenResult
 			m.persistExam()
 		}
@@ -235,7 +243,7 @@ func (m Model) toggleUnsure(name string) Model {
 // exercise. An exam draws one from each, so a single empty level makes the
 // mode impossible.
 func (m Model) examAvailable() bool {
-	for level := 1; level <= 4; level++ {
+	for level := 1; level <= store.Levels; level++ {
 		if len(m.deps.Catalog.GradableByLevel(level)) == 0 {
 			return false
 		}
@@ -247,7 +255,7 @@ func (m Model) examAvailable() bool {
 // offered yet and what is available instead.
 func (m Model) examUnavailableReason() string {
 	var ready []string
-	for level := 1; level <= 4; level++ {
+	for level := 1; level <= store.Levels; level++ {
 		if len(m.deps.Catalog.GradableByLevel(level)) > 0 {
 			ready = append(ready, fmt.Sprintf("%d", level))
 		}
@@ -255,19 +263,13 @@ func (m Model) examUnavailableReason() string {
 	if len(ready) == 0 {
 		return "no exercises are gradable yet"
 	}
-	return "needs all four levels; only " + strings.Join(ready, ", ") +
+	return fmt.Sprintf("needs all %d levels; only ", store.Levels) + strings.Join(ready, ", ") +
 		" ready so far — practice mode works now"
 }
 
 // examPools builds the draw pools for an exam from the gradable exercises.
 func (m Model) examPools() map[int][]string {
-	pools := map[int][]string{}
-	for level := 1; level <= 4; level++ {
-		for _, ex := range m.deps.Catalog.GradableByLevel(level) {
-			pools[level] = append(pools[level], ex.Name)
-		}
-	}
-	return pools
+	return m.deps.Catalog.GradablePools(store.Levels)
 }
 
 // startExam draws the first exercise and switches to the exam screen.
@@ -301,6 +303,9 @@ func (m Model) loadCurrent() (Model, tea.Cmd) {
 	m.verdict = nil
 	m.revealed = false
 	m.err = nil
+	// Cleared first, so a failure below cannot leave the previous
+	// exercise's file in place to be graded or edited as this one.
+	m.srcPath = ""
 	path, err := prepareWorkspace(m.workspaceRoot(), ex)
 	if err != nil {
 		m.err = err
@@ -331,7 +336,14 @@ func (m Model) workspaceRoot() string {
 // persistExam writes the in-flight exam into saved state. A finished exam is
 // cleared instead, so the menu does not offer to resume a run that is over.
 func (m *Model) persistExam() {
-	if m.exam == nil || m.exam.Over(time.Now()) {
+	// The model's clock can be ahead of time.Now() only in tests, but
+	// whichever is later decides: an exam that is over must not be saved
+	// as still running.
+	now := time.Now()
+	if m.now.After(now) {
+		now = m.now
+	}
+	if m.exam == nil || m.exam.Over(now) {
 		m.deps.State.Exam = nil
 	} else {
 		raw, err := session.Encode(m.exam)

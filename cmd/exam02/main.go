@@ -121,22 +121,19 @@ func (t teaModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (t teaModel) View() string { return t.m.View() }
 
-// resumableExam recovers an exam left in flight by an earlier run, or returns
-// nil when there is none. A saved exam that no longer decodes is discarded
-// rather than reported: it is not worth blocking the application over, and the
-// candidate can simply start a new run.
+// resumableExam recovers an exam left by an earlier run, or returns nil when
+// there is none. An exam whose time ran out while the program was closed is
+// returned too, so its result is shown rather than silently dropped. A saved
+// exam that no longer decodes is discarded rather than reported: it is not
+// worth blocking the application over, and the candidate can simply start a
+// new run.
 func resumableExam(state *store.State, c *catalog.Catalog) *session.Exam {
 	if len(state.Exam) == 0 {
 		return nil
 	}
-	pools := map[int][]string{}
-	for level := 1; level <= 4; level++ {
-		for _, ex := range c.GradableByLevel(level) {
-			pools[level] = append(pools[level], ex.Name)
-		}
-	}
+	pools := c.GradablePools(store.Levels)
 	exam, err := session.Decode(state.Exam, pools, rand.New(rand.NewSource(time.Now().UnixNano())))
-	if err != nil || exam.Over(time.Now()) {
+	if err != nil {
 		return nil
 	}
 	return exam

@@ -36,7 +36,7 @@ func (m Model) viewResult() string {
 
 	if !m.exam.Passed() {
 		b.WriteString("\n" + styleDim.Render(
-			"The pass mark is every level cleared. Practice mode has no clock.") + "\n")
+			fmt.Sprintf("The pass mark is %d points. Practice mode has no clock.", m.exam.PassMark)) + "\n")
 	}
 	b.WriteString("\n" + styleDim.Render(
 		styleKey.Render("q")+" quit   any other key returns to the menu"))

@@ -14,7 +14,7 @@ import (
 
 // levels is how many levels an exam covers. One exercise is drawn from each,
 // so four passes at 25 points each is the 100-point pass mark.
-const levels = 4
+const levels = store.Levels
 
 // Attempt is one graded submission during an exam.
 type Attempt struct {
@@ -257,6 +257,15 @@ func Decode(raw json.RawMessage, pools map[int][]string, rng *rand.Rand) (*Exam,
 	}
 	if e.CurrentLevel < 1 || e.CurrentLevel > levels {
 		return nil, fmt.Errorf("saved exam has an impossible level %d", e.CurrentLevel)
+	}
+	if e.Cleared < 0 || e.Cleared > levels {
+		return nil, fmt.Errorf("saved exam has cleared an impossible %d levels", e.Cleared)
+	}
+	if e.Duration <= 0 {
+		return nil, fmt.Errorf("saved exam has no time limit (%s)", e.Duration)
+	}
+	if e.PerLevel <= 0 || e.PassMark <= 0 {
+		return nil, fmt.Errorf("saved exam has impossible scoring: %d per level, pass mark %d", e.PerLevel, e.PassMark)
 	}
 	if e.CurrentExercise != "" {
 		if err := validatePools(pools, e.CurrentLevel); err != nil {

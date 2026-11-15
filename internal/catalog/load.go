@@ -147,6 +147,18 @@ func (c *Catalog) GradableByLevel(level int) []Exercise {
 	return out
 }
 
+// GradablePools returns, for each level from 1 to levels, the names of its
+// gradable exercises: the pools an exam draws from.
+func (c *Catalog) GradablePools(levels int) map[int][]string {
+	pools := map[int][]string{}
+	for level := 1; level <= levels; level++ {
+		for _, ex := range c.GradableByLevel(level) {
+			pools[level] = append(pools[level], ex.Name)
+		}
+	}
+	return pools
+}
+
 // ByName looks up one exercise.
 func (c *Catalog) ByName(name string) (Exercise, bool) {
 	ex, ok := c.byName[name]
