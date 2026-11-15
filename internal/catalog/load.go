@@ -3,6 +3,7 @@ package catalog
 import (
 	"fmt"
 	"io/fs"
+	"path"
 	"sort"
 
 	"gopkg.in/yaml.v3"
@@ -31,6 +32,11 @@ func Load(fsys fs.FS) (*Catalog, error) {
 		if err != nil {
 			return nil, fmt.Errorf("exercise %s: %w", entry.Name(), err)
 		}
+		// Directory names are unique, so requiring the name to match also
+		// rules out two exercises sharing one name.
+		if ex.Name != entry.Name() {
+			return nil, fmt.Errorf("exercise %s: meta.yaml names it %q", entry.Name(), ex.Name)
+		}
 		c.byName[ex.Name] = ex
 		c.names = append(c.names, ex.Name)
 	}
@@ -53,6 +59,11 @@ func loadExercise(fsys fs.FS, dir string) (Exercise, error) {
 	}
 	if ex.Name == "" || ex.Level == 0 || ex.ExpectedFile == "" {
 		return ex, fmt.Errorf("meta.yaml is missing name, level or expected_file")
+	}
+	for field, name := range map[string]string{"expected_file": ex.ExpectedFile, "header": ex.Header} {
+		if name != "" && (name != path.Base(name) || name == "." || name == "..") {
+			return ex, fmt.Errorf("meta.yaml %s %q must be a plain file name", field, name)
+		}
 	}
 	if ex.Kind != KindFunction && ex.Kind != KindProgram {
 		return ex, fmt.Errorf("meta.yaml has kind %q, want %q or %q", ex.Kind, KindFunction, KindProgram)

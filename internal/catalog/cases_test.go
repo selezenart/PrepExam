@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -52,5 +53,22 @@ func TestParseCasesRejectsEmptyFile(t *testing.T) {
 	// An exercise with no cases would silently pass everything.
 	if _, err := ParseCases("\n\n"); err == nil {
 		t.Fatal("ParseCases() error = nil, want an error for a caseless file")
+	}
+}
+
+func TestParseCasesRejectsUnknownKeys(t *testing.T) {
+	if _, err := ParseCases(`{"args": ["a"], "stdn": "x"}`); err == nil {
+		t.Fatal("ParseCases() error = nil, want an error for a misspelt key")
+	}
+}
+
+func TestParseCasesAcceptsALongLine(t *testing.T) {
+	long := strings.Repeat("a", 200*1024)
+	cases, err := ParseCases(`{"args": [], "stdin": "` + long + `"}`)
+	if err != nil {
+		t.Fatalf("ParseCases() error = %v", err)
+	}
+	if len(cases[0].Stdin) != len(long) {
+		t.Errorf("len(Stdin) = %d, want %d", len(cases[0].Stdin), len(long))
 	}
 }

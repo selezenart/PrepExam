@@ -165,3 +165,26 @@ func TestTheEmbeddedCatalogIsEnglishOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLoadRejectsBadMeta(t *testing.T) {
+	tests := map[string]string{
+		"name differs from directory": "name: other\nlevel: 1\nkind: program\nexpected_file: x.c\n",
+		"expected_file with a path":   "name: x\nlevel: 1\nkind: program\nexpected_file: ../x.c\n",
+		"header with a path":          "name: x\nlevel: 1\nkind: program\nexpected_file: x.c\nheader: sub/x.h\n",
+	}
+	for name, meta := range tests {
+		t.Run(name, func(t *testing.T) {
+			fsys := fstest.MapFS{
+				"exercises/x/meta.yaml":   {Data: []byte(meta)},
+				"exercises/x/subject.md":  {Data: []byte("subject")},
+				"exercises/x/reference.c": {Data: []byte("int main(void){return 0;}")},
+				"exercises/x/cases.txt":   {Data: []byte(`{"args": []}`)},
+				"exercises/x/x.h":         {Data: []byte("")},
+				"exercises/x/sub/x.h":     {Data: []byte("")},
+			}
+			if _, err := Load(fsys); err == nil {
+				t.Fatal("Load() error = nil, want an error")
+			}
+		})
+	}
+}
