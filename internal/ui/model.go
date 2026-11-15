@@ -105,6 +105,13 @@ func New(deps Deps) Model {
 				filepath.Join(st.Workspace, "rendu"), filepath.Join(deps.Root, "rendu"))
 		}
 		st.Workspace = deps.Root
+		if st.Recovered != "" {
+			msg := "your saved progress could not be read, so you are starting fresh; the old file was kept as " + st.Recovered
+			if m.status != "" {
+				msg = m.status + "\n" + msg
+			}
+			m.status = msg
+		}
 	}
 	return m
 }

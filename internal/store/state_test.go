@@ -1,8 +1,10 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -68,8 +70,9 @@ func TestSaveIsAtomic(t *testing.T) {
 	}
 }
 
-func TestLoadIgnoresCorruptState(t *testing.T) {
-	// Losing statistics is annoying; refusing to start is worse.
+func TestLoadRecoversFromCorruptStateAndKeepsABackup(t *testing.T) {
+	// Losing statistics is annoying; refusing to start is worse. But the
+	// damaged file must survive, since the next Save would overwrite it.
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, stateFile), []byte("{ not json"), 0o644); err != nil {
 		t.Fatal(err)
@@ -80,6 +83,76 @@ func TestLoadIgnoresCorruptState(t *testing.T) {
 	}
 	if len(s.Exercises) != 0 {
 		t.Errorf("Exercises = %v, want empty", s.Exercises)
+	}
+	if s.Recovered == "" {
+		t.Fatal("Recovered is empty, want the backup path")
+	}
+	backup, err := os.ReadFile(s.Recovered)
+	if err != nil || string(backup) != "{ not json" {
+		t.Errorf("backup = %q, %v; want the original bytes", backup, err)
+	}
+}
+
+func TestLoadRefusesStateFromANewerVersion(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, stateFile), []byte(`{"version": 99, "exercises": {}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(dir); err == nil {
+		t.Fatal("Load() error = nil, want an error for a newer format")
+	}
+}
+
+func TestSaveWritesTheVersion(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, stateFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"version": 1`) {
+		t.Errorf("state.json = %s, want a version field", raw)
+	}
+}
+
+func TestLockIsExclusive(t *testing.T) {
+	dir := t.TempDir()
+	release, err := Lock(dir)
+	if err != nil {
+		t.Fatalf("first Lock() error = %v", err)
+	}
+	if _, err := Lock(dir); !errors.Is(err, ErrLocked) {
+		t.Fatalf("second Lock() error = %v, want ErrLocked", err)
+	}
+	release()
+	release2, err := Lock(dir)
+	if err != nil {
+		t.Fatalf("Lock() after release error = %v", err)
+	}
+	release2()
+}
+
+func TestLoadConfigRejectsImpossibleRules(t *testing.T) {
+	for name, body := range map[string]string{
+		"zero duration":       "exam_duration: 0s\n",
+		"negative duration":   "exam_duration: -1h\n",
+		"unreachable passing": "points_per_exercise: 25\npass_mark: 101\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, configFile), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadConfig(dir); err == nil {
+				t.Fatal("LoadConfig() error = nil, want an error")
+			}
+		})
 	}
 }
 

@@ -77,6 +77,11 @@ func run(root string) error {
 	if err != nil {
 		return err
 	}
+	release, err := store.Lock(dir)
+	if err != nil {
+		return err
+	}
+	defer release()
 	cfg, err := store.LoadConfig(dir)
 	if err != nil {
 		return err

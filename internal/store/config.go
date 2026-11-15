@@ -12,6 +12,10 @@ import (
 
 const configFile = "config.yaml"
 
+// Levels is how many levels Exam Rank 02 has; an exam draws one exercise from
+// each.
+const Levels = 4
+
 // Config holds the exam rules. They are configurable so a variant ruleset can
 // be tried without a rebuild, but the defaults are the real exam's.
 type Config struct {
@@ -67,5 +71,20 @@ func LoadConfig(dir string) (Config, error) {
 	if f.PassMark > 0 {
 		c.PassMark = f.PassMark
 	}
+	if err := c.Validate(); err != nil {
+		return c, fmt.Errorf("%s: %w", configFile, err)
+	}
 	return c, nil
+}
+
+// Validate rejects rules no exam could be run under: no time at all, or a
+// pass mark that clearing every level could never reach.
+func (c Config) Validate() error {
+	if c.ExamDuration <= 0 {
+		return fmt.Errorf("exam_duration must be positive, got %s", c.ExamDuration)
+	}
+	if max := c.PointsPerExercise * Levels; c.PassMark > max {
+		return fmt.Errorf("pass_mark %d can never be reached: %d levels at %d points make %d", c.PassMark, Levels, c.PointsPerExercise, max)
+	}
+	return nil
 }
