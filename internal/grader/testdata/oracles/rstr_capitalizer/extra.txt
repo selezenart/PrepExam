@@ -1,0 +1,8 @@
+{"args": ["a"]}
+{"args": ["ABC def"]}
+{"args": ["\tx\ty\t"]}
+{"args": ["123abc abc123"]}
+{"args": ["éCOLE Été"]}
+{"args": [""]}
+{"args": ["one", "two", "three"]}
+{"args": ["it's-a test"]}

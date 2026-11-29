@@ -1,0 +1,6 @@
+{"args": ["\tword\t"]}
+{"args": ["a\tb"]}
+{"args": ["one"]}
+{"args": ["a b c"]}
+{"args": ["  a  b  "]}
+{"args": ["x", "y"]}

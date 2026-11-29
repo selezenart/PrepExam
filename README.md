@@ -73,6 +73,20 @@ make dist     # cross-compile all four platforms
 The suite's most important test grades every reference solution against its own
 grader. If a driver or a case file is wrong, that test fails.
 
+Three more suites look at the references from outside, so a bug a reference
+shares with your code is less likely to go unseen (all in `internal/grader`):
+
+- every `| cat -e` example in a subject is run against its reference;
+- every reference is compared with an independent implementation
+  (`testdata/oracles`), on its cases plus extra edge-case inputs: bytes above
+  127, `INT_MIN`/`INT_MAX`, tabs, empty strings, wrong argument counts;
+- a corpus of realistic submissions (`testdata/submissions`), right and wrong,
+  each marked with the verdict it must get.
+
+Known reference bugs are listed in `oracleDivergences`, and coverage gaps are
+the `gap:` submissions. CI runs everything with gcc and clang, on Linux x86-64,
+Linux arm64 (where `char` is unsigned) and macOS.
+
 ## Content status
 
 All 56 exercises across the four levels are gradable.

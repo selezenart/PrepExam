@@ -1,0 +1,6 @@
+{"args": ["one"]}
+{"args": ["a b"]}
+{"args": ["a b c d e f g"]}
+{"args": ["été hiver"]}
+{"args": ["x", "y"]}
+{"args": [""]}
