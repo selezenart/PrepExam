@@ -1,0 +1,7 @@
+{"args": ["\tword\t"]}
+{"args": ["a\tb"]}
+{"args": [" \t \t "]}
+{"args": ["one"]}
+{"args": ["été  hiver"]}
+{"args": ["a b c d e f g"]}
+{"args": ["x", "y"]}

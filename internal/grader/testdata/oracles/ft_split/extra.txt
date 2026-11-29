@@ -1,0 +1,8 @@
+{"args": ["a\tb\nc"]}
+{"args": ["\n\na"]}
+{"args": ["a  "]}
+{"args": ["  a"]}
+{"args": ["one two three four five six seven eight nine ten"]}
+{"args": ["a\u000bb"]}
+{"args": ["a\rb"]}
+{"args": ["été hiver"]}

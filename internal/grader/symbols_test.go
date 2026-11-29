@@ -119,9 +119,11 @@ func compileFixture(t *testing.T, src string) string {
 }
 
 func TestObjectSymbolsFindsPrintf(t *testing.T) {
+	// A format with a conversion: gcc rewrites printf("x") as putchar('x')
+	// even at -O0, and the object would then never reference printf.
 	obj := compileFixture(t, `
 #include <stdio.h>
-int ft_thing(void) { printf("x"); return 0; }
+int ft_thing(int n) { printf("%d", n); return 0; }
 `)
 	undefined, defined, err := objectSymbols(context.Background(), obj)
 	if err != nil {

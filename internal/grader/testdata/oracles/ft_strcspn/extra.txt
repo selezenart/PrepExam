@@ -1,0 +1,5 @@
+{"args": ["abc", "cba"]}
+{"args": ["xyz", "a"]}
+{"args": ["éx", "©"]}
+{"args": ["a", "aaaa"]}
+{"args": ["hello world", " "]}
